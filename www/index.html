@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#0f7a3d">
+  <title>Kalyan Travel v11 - OFFLINE GPS APP</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,Arial,sans-serif;background:#f2f4f7;color:#111;padding-bottom:90px}
+    header{background:#0f7a3d;color:#fff;padding:calc(16px + env(safe-area-inset-top)) 16px 16px;text-align:center;position:sticky;top:0;z-index:10}
+    header h1{margin:0;font-size:20px}
+    header p{margin:4px 0 0;opacity:.9;font-size:13px}
+    .card{background:#fff;margin:12px;border-radius:14px;padding:14px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+    .big{font-size:42px;font-weight:800;text-align:center;line-height:1}
+    .unit{text-align:center;color:#666;font-size:13px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+    .box{background:#f7f9fb;border-radius:10px;padding:10px;text-align:center}
+    .box b{display:block;font-size:18px}
+    .box span{font-size:12px;color:#666}
+    label{font-size:13px;color:#444;display:block;margin:10px 0 5px}
+    input,select{width:100%;padding:12px;border:1px solid #ddd;border-radius:10px;font-size:15px;background:#fff}
+    .row{display:flex;gap:10px}.row>*{flex:1}
+    button{border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:700;cursor:pointer;width:100%}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    .start{background:#0f7a3d;color:#fff}.stop{background:#d32f2f;color:#fff}.pause{background:#ff9800;color:#fff}.sec{background:#eef2f5;color:#111}.small{padding:9px;font-size:13px}
+    .dot{width:12px;height:12px;border-radius:50%;background:#999;display:inline-block}
+    .live{background:#22c55e;box-shadow:0 0 0 5px #dcfce7;animation:pulse 1s infinite}
+    @keyframes pulse{50%{opacity:.5}}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{padding:8px;border-bottom:1px solid #eee;text-align:left}
+    th{background:#f7f9fb}
+    .badge{display:inline-block;padding:3px 8px;border-radius:20px;font-size:11px;background:#e8f5e9;color:#0f7a3d}
+    .offline{position:fixed;bottom:0;left:0;right:0;background:#111;color:#fff;text-align:center;padding:8px;font-size:12px;z-index:20}
+  </style>
+</head>
+<body>
+<header>
+  <h1>🚗 KALYAN TRAVEL</h1>
+  <p>Offline • GPS Actual Distance • Running KM</p>
+</header>
+
+<div id="offlineAutoBanner" style="margin:12px;background:#111;color:#fff;border-radius:12px;padding:12px;text-align:center;font-size:13px">
+  📶 Checking network... • GPS se Auto Calculate ON
+</div>
+
+<div id="installCard" style="margin:12px;background:#0f7a3d;color:#fff;border-radius:12px;padding:14px;text-align:center">
+  <b style="font-size:16px">📱 INSTALL KARO - APK Jaisa App</b><br>
+  <span style="font-size:12px;opacity:.9">Home Screen par icon aayega, bina browser ke khulega</span><br>
+  <button onclick="installApp()" style="background:#fff;color:#0f7a3d;margin-top:10px;padding:12px 20px">⬇ INSTALL APP</button>
+  <div id="installHint" style="font-size:11px;margin-top:8px;opacity:.9">Android Chrome me: ⋮ Menu &gt; Add to Home Screen / Install App</div>
+</div>
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <span><span class="dot" id="dot"></span> <b id="status">Ready</b></span>
+    <span class="badge" id="gpsAcc">GPS: --</span>
+  </div>
+  <div class="big" id="dist">0.00 <span style="font-size:20px">KM</span></div>
+  <div style="text-align:center;font-size:26px;font-weight:800;color:#0f7a3d;margin:2px 0">
+    <span id="distM">0</span> <span style="font-size:14px">METER</span>
+  </div>
+  <div class="unit">Actual Running Distance • KM + Meter dono me</div>
+  <div style="text-align:center;margin-top:6px">
+    <span style="background:#0f7a3d;color:#fff;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700">⬆ ONLY ASCENDING • Kabhi Kam Nahi Hoga</span>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px;text-align:center;font-size:12px">
+    <div style="background:#e8f5e9;padding:8px;border-radius:10px">➡ JANE + RETURN<br><b id="fwdDist" style="font-size:16px">0 m</b></div>
+    <div style="background:#fff3e0;padding:8px;border-radius:10px">⬅ RETURN AUTO +<br><b id="retDist" style="font-size:16px">AUTO +</b></div>
+    <div style="background:#e3f2fd;padding:8px;border-radius:10px">TOTAL (+)<br><b id="totDist2" style="font-size:16px">0 m</b></div>
+  </div>
+
+  <div id="modeLabel" style="text-align:center;font-size:12px;margin-top:6px;color:#0f7a3d;font-weight:700;background:#f0fdf4;padding:8px;border-radius:8px">
+    🤖 AUTO - Koi button nahi dabana hai • Jane ka + Return ka sab automatic + hoga
+  </div>
+
+  <div style="display:flex;justify-content:space-between;font-size:12px;margin-top:10px;background:#f0fdf4;padding:8px 10px;border-radius:8px">
+    <span>🟢 <b id="liveTag">LIVE</b> • <span id="lastUpdate">--</span></span>
+    <span>Lat: <b id="liveLat">--</b> Lon: <b id="liveLon">--</b></span>
+  </div>
+
+  <div style="margin-top:10px">
+    <canvas id="routeCanvas" width="340" height="140" style="width:100%;height:140px;background:#eef6ff;border-radius:10px;border:1px solid #dbeafe"></canvas>
+    <div style="font-size:11px;color:#666;text-align:center">🔵 Live Route Map - Realtime Draw Hoga</div>
+  </div>
+
+  <div style="margin-top:8px">
+    <div style="display:flex;justify-content:space-between;font-size:12px">
+      <span>Is trip me abhi chala:</span><b id="liveStep">+0 m</b>
+    </div>
+    <div style="background:#eee;height:8px;border-radius:10px;overflow:hidden;margin-top:4px">
+      <div id="liveBar" style="height:100%;width:0%;background:#0f7a3d;transition:width .3s"></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="box"><b id="time">00:00:00</b><span>Travel Time</span></div>
+    <div class="box"><b id="speed">0 km/h</b><span>Current Speed</span></div>
+    <div class="box"><b id="avg">0 km/h</b><span>Avg Speed</span></div>
+    <div class="box"><b id="points">0 pts</b><span>GPS Points</span></div>
+  </div>
+  <div style="margin-top:10px;font-size:12px;color:#666;text-align:center">
+    Start KM: <b id="startKmShow">-</b> • End KM: <b id="endKmShow">-</b> • Odometer Diff: <b id="odoDiff">-</b>
+  </div>
+</div>
+
+<div class="card">
+  <label>Trip Type / Purpose</label>
+  <select id="purpose">
+    <option>Salesman Visit</option><option>Delivery</option><option>Collection</option>
+    <option>Office Work</option><option>Personal</option><option>Other</option>
+  </select>
+  <div class="row">
+    <div><label>Salesman / Driver Name</label><input id="driver" placeholder="Name"></div>
+    <div><label>Vehicle No.</label><input id="vehicle" placeholder="CG 04 ..."></div>
+  </div>
+  <div class="row">
+    <div><label>Start Odometer (KM) - Optional</label><input id="startOdo" type="number" inputmode="numeric" placeholder="e.g. 45210"></div>
+    <div><label>Start Place</label><input id="from" placeholder="Korba / Raipur"></div>
+  </div>
+  <label>To / Destination</label><input id="to" placeholder="Shop / Area name">
+  <div class="row" style="margin-top:12px">
+    <button class="start" id="startBtn" onclick="startTrip()">▶ START TRIP</button>
+    <button class="pause" id="pauseBtn" onclick="togglePause()" disabled>⏸ PAUSE</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="stop" onclick="stopTrip()">■ STOP &amp; SAVE</button>
+    <button class="sec" onclick="resetCurrent()">Reset Current</button>
+  </div>
+  <p style="font-size:12px;color:#666">
+    • GPS har 2 sec me location lega, khade rehne ka noise ignore karega, aur slow chalne par bhi meter miss nahi hoga.<br>
+    • <b>Mobile OFFLINE ho tab bhi AUTO CALCULATE hoga.</b> Flight Mode me bhi GPS ON rakho to KM badhega.<br>
+    • <b>AUTO - NO BUTTON:</b> START karo, jao, wapas aao, STOP karo. Reading sirf badhegi.
+  </p>
+</div>
+
+<div class="card">
+  <h3 style="margin:0 0 8px">📍 Live Route</h3>
+  <div id="routeInfo" style="font-size:13px;color:#444">Trip start karne par route yahan dikhega.</div>
+  <div style="margin-top:10px;display:flex;gap:10px">
+    <button class="sec small" onclick="exportCSV()">⬇ Export Excel (CSV)</button>
+    <button class="sec small" onclick="shareWhatsApp()">WhatsApp Share</button>
+    <button class="sec small" onclick="clearAll()">Clear All</button>
+  </div>
+</div>
+
+<div class="card" style="border:2px solid #0f7a3d">
+  <h3 style="margin:0 0 8px">💾 Offline Storage - Pakka Save</h3>
+  <div style="display:flex;justify-content:space-between;font-size:13px">
+    <span>Storage: <b id="storageType">Checking...</b></span>
+    <span>Saved: <b id="storageCount">0 trips</b></span>
+  </div>
+  <div style="font-size:12px;color:#666;margin-top:6px">
+    • Phone band / App band / <b>Mobile Offline / Net band</b> - ongoing trip bhi auto-recover hogi<br>
+    • Har 5 sec me auto-save + Trip khatam hone par pakka save<br>
+    • <b id="lastSaved">Last Saved: --</b>
+  </div>
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <button class="sec small" onclick="exportBackup()">⬇ Backup Download</button>
+    <button class="sec small" onclick="document.getElementById('importFile').click()">⬆ Backup Restore</button>
+    <input type="file" id="importFile" accept=".json" style="display:none" onchange="importBackup(event)">
+  </div>
+</div>
+
+<div class="card" style="border:2px solid #1565c0">
+  <h3 style="margin:0 0 8px">📱 Store Data In Phone - Phone Storage</h3>
+  <div style="font-size:13px;display:flex;justify-content:space-between">
+    <span>Phone Storage: <b id="phonePersist">Checking...</b></span>
+    <span>Size: <b id="phoneSize">--</b></span>
+  </div>
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <button class="sec small" onclick="saveToPhoneNow()" style="background:#1565c0;color:#fff">💾 Abhi Phone Me Save Karo</button>
+    <button class="sec small" onclick="showPhoneFiles()">📂 Phone Files Dekho</button>
+  </div>
+  <div id="phoneFiles" style="font-size:12px;color:#444;margin-top:8px;display:none"></div>
+  <label style="margin-top:10px">
+    <input type="checkbox" id="autoPhoneFile" checked style="width:auto"> Har trip ke baad auto file Download folder me save karo
+  </label>
+</div>
+
+<div class="card">
+  <h3 style="margin:0 0 8px">🧾 Saved Trips - Total: <span id="totalKm">0.00</span> KM (<span id="totalM">0</span> Meter)</h3>
+  <div style="overflow:auto">
+    <table>
+      <thead><tr><th>Date</th><th>Route</th><th>GPS Distance</th><th>Odo KM</th><th>Time</th><th></th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin:0 0 8px">📦 Asli .APK file kaise banegi?</h3>
+  <p style="font-size:13px;line-height:1.6">
+    <b>Tarika 1 (Cloud APK - Bina Android Studio):</b><br>
+    Is project folder ko GitHub par upload karo → <b>Actions</b> tab me <b>Build Android APK</b> automatically <code>app-debug.apk</code> bana dega → download karke phone me install karo.<br><br>
+    <b>Tarika 2 (PWABuilder):</b><br>
+    <code>www/</code> folder ko Netlify Drop / GitHub Pages par host karo → us HTTPS URL ko <b>pwabuilder.com</b> me daal kar Android APK download karo.
+  </p>
+</div>
+
+<div class="offline" id="net">● OFFLINE STORAGE ON - Data Phone Me Pakka Save Hoga</div>
+
+<script>
+let trips = [];
+try { trips = JSON.parse(localStorage.getItem('kalyan_trips') || '[]'); } catch(e) { trips = []; }
+
+let watchId = null, watchType = null, isTripActive = false;
+let lastPos = null, spikeCount = 0;
+let totalDist = 0, peakDist = 0, fwdDist = 0, retDist = 0, points = 0, lastUpdateTime = 0, routePts = [];
+let startTime = null, elapsed = 0, timerInt = null, paused = false, pauseStart = 0, pauseTotal = 0;
+let currentTrip = null, startOdoVal = null, wakeLock = null;
+
+function fmt(n) { return Number(n || 0).toFixed(2); }
+function haversine(a, b) {
+  const R = 6371;
+  const dLat = (b.lat - a.lat) * Math.PI / 180;
+  const dLon = (b.lon - a.lon) * Math.PI / 180;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x)) * 1000;
+}
+function formatTime(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = String(Math.floor(s / 3600)).padStart(2, '0');
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return h + ':' + m + ':' + ss;
+}
+
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch(e) {}
+}
+function releaseWakeLock() {
+  try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch(e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && isTripActive && !paused) requestWakeLock();
+});
+
+function getCapGeo() {
+  return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation)
+    ? window.Capacitor.Plugins.Geolocation
+    : null;
+}
+
+function updateDistanceUI(stepText) {
+  const fText = fwdDist >= 1000 ? fmt(fwdDist / 1000) + ' KM' : Math.round(fwdDist) + ' m';
+  const tText = totalDist >= 1000 ? fmt(totalDist / 1000) + ' KM' : Math.round(totalDist) + ' m';
+  document.getElementById('fwdDist').textContent = fText;
+  document.getElementById('retDist').textContent = 'AUTO +';
+  document.getElementById('totDist2').textContent = tText;
+  document.getElementById('dist').innerHTML = fmt(totalDist / 1000) + ' <span style="font-size:20px">KM</span>';
+  document.getElementById('distM').textContent = Math.round(totalDist);
+  if (stepText) document.getElementById('liveStep').textContent = stepText;
+  document.getElementById('liveBar').style.width = Math.min(100, (totalDist % 1000) / 10) + '%';
+  document.getElementById('points').textContent = points + ' pts';
+}
+
+function handleGpsPos(pos) {
+  if (!isTripActive || paused || !pos || !pos.coords) return;
+  const acc = Number(pos.coords.accuracy || 0);
+  document.getElementById('gpsAcc').textContent = 'GPS: ±' + Math.round(acc) + 'm';
+  if (acc > 80) {
+    document.getElementById('liveTag').textContent = 'WEAK GPS';
+    return;
+  }
+
+  const cur = { lat: pos.coords.latitude, lon: pos.coords.longitude, t: Date.now() };
+  document.getElementById('liveLat').textContent = cur.lat.toFixed(5);
+  document.getElementById('liveLon').textContent = cur.lon.toFixed(5);
+  const gapMs = lastUpdateTime ? (cur.t - lastUpdateTime) : 0;
+  document.getElementById('lastUpdate').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN') + (gapMs ? ' • ' + gapMs + 'ms' : '');
+  lastUpdateTime = cur.t;
+  document.getElementById('liveTag').textContent = 'LIVE • REALTIME';
+
+  let speed = (typeof pos.coords.speed === 'number' && !isNaN(pos.coords.speed) && pos.coords.speed >= 0)
+    ? pos.coords.speed * 3.6
+    : 0;
+  if (!(typeof pos.coords.speed === 'number' && !isNaN(pos.coords.speed) && pos.coords.speed >= 0) && lastPos) {
+    const dtSpeed = (cur.t - lastPos.t) / 1000;
+    if (dtSpeed > 0) speed = (haversine(lastPos, cur) / dtSpeed) * 3.6;
+  }
+  document.getElementById('speed').textContent = Math.round(speed) + ' km/h';
+
+  if (!lastPos) {
+    lastPos = cur;
+    spikeCount = 0;
+    points++;
+    routePts.push(cur);
+    updateDistanceUI('• GPS Lock OK');
+  } else {
+    const d = haversine(lastPos, cur);
+    const dt = Math.max(0.5, (cur.t - lastPos.t) / 1000);
+    const impliedKmh = (d / dt) * 3.6;
+    const minStep = Math.max(3, Math.min(12, acc * 0.25));
+
+    if (impliedKmh > 180 && d > 150) {
+      spikeCount++;
+      if (spikeCount >= 3) {
+        // Re-anchor without adding phantom spike if device truly relocated
+        lastPos = cur;
+        spikeCount = 0;
+        document.getElementById('liveStep').textContent = '• GPS Re-anchored';
+      } else {
+        document.getElementById('liveStep').textContent = '• Jump ignore (' + Math.round(impliedKmh) + ' km/h)';
+      }
+    } else if (d >= minStep) {
+      spikeCount = 0;
+      const newTotal = totalDist + d;
+      if (newTotal >= peakDist) {
+        totalDist = newTotal;
+        peakDist = Math.max(peakDist, totalDist);
+        fwdDist = totalDist;
+      }
+      lastPos = cur;
+      points++;
+      routePts.push(cur);
+      updateDistanceUI('⬆ +' + Math.round(d) + ' m');
+    } else {
+      spikeCount = 0;
+      // Do NOT update lastPos so slow movement accumulates until >= minStep
+      document.getElementById('liveStep').textContent = '• Khada / <' + Math.round(minStep) + 'm';
+    }
+  }
+
+  if (totalDist < peakDist) totalDist = peakDist;
+  drawRoute();
+  const activeMs = Math.max(1000, Date.now() - startTime - pauseTotal);
+  const hrs = activeMs / 3600000;
+  document.getElementById('avg').textContent = hrs > 0 ? Math.round((totalDist / 1000) / hrs) + ' km/h' : '0 km/h';
+  document.getElementById('routeInfo').textContent = 'Realtime tracking ON • ' + points + ' points • Last: ' + new Date().toLocaleTimeString('en-IN');
+  saveCurrentTripOffline();
+}
+
+function handleGpsErr(err) {
+  const msg = (err && err.message) ? err.message : String(err || 'Unknown GPS error');
+  document.getElementById('routeInfo').textContent = 'GPS Error: ' + msg + ' - Location ON karein, High Accuracy select karein.';
+}
+
+async function startGpsWatch() {
+  if (watchId !== null) return;
+  watchId = 'starting';
+  const capGeo = getCapGeo();
+
+  if (capGeo) {
+    try {
+      const perm = await capGeo.requestPermissions();
+      if (perm && perm.location === 'denied' && perm.coarseLocation === 'denied') {
+        watchId = null;
+        alert('Location permission dena zaroori hai! Phone Settings me ja kar Location Allow karein.');
+        return;
+      }
+      watchType = 'cap';
+      watchId = await capGeo.watchPosition(
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+        (pos, err) => {
+          if (err) { handleGpsErr(err); return; }
+          if (pos) handleGpsPos(pos);
+        }
+      );
+      return;
+    } catch(e) {
+      watchId = null;
+    }
+  }
+
+  if (!('geolocation' in navigator)) {
+    watchId = null;
+    alert('Is device/browser me GPS support nahi hai');
+    return;
+  }
+  watchType = 'web';
+  watchId = navigator.geolocation.watchPosition(
+    handleGpsPos,
+    handleGpsErr,
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }
+  );
+}
+
+async function stopGpsWatch() {
+  const id = watchId;
+  const type = watchType;
+  watchId = null;
+  watchType = null;
+  if (id === null || id === 'starting') return;
+  try {
+    if (type === 'cap' && getCapGeo()) {
+      await getCapGeo().clearWatch({ id: String(id) });
+    } else if ('geolocation' in navigator) {
+      navigator.geolocation.clearWatch(id);
+    }
+  } catch(e) {}
+}
+
+function startTimer() {
+  if (timerInt) clearInterval(timerInt);
+  timerInt = setInterval(() => {
+    if (isTripActive && !paused && startTime) {
+      elapsed = Date.now() - startTime - pauseTotal;
+      document.getElementById('time').textContent = formatTime(elapsed);
+    }
+  }, 250);
+}
+
+async function startTrip() {
+  if (isTripActive) { alert('Trip already chal rahi hai'); return; }
+  const purpose = document.getElementById('purpose').value;
+  const driver = document.getElementById('driver').value;
+  const vehicle = document.getElementById('vehicle').value;
+  const from = document.getElementById('from').value;
+  const to = document.getElementById('to').value;
+  const odoStr = document.getElementById('startOdo').value.trim();
+  startOdoVal = odoStr !== '' && !isNaN(odoStr) ? parseFloat(odoStr) : null;
+  document.getElementById('startKmShow').textContent = startOdoVal !== null ? startOdoVal : '-';
+  document.getElementById('endKmShow').textContent = '-';
+  document.getElementById('odoDiff').textContent = '-';
+
+  totalDist = 0; peakDist = 0; fwdDist = 0; retDist = 0; points = 0;
+  lastPos = null; spikeCount = 0; routePts = []; elapsed = 0; pauseTotal = 0; pauseStart = 0; paused = false;
+  startTime = Date.now();
+  isTripActive = true;
+  currentTrip = { date: new Date().toLocaleString('en-IN'), purpose, driver, vehicle, from, to, startOdo: startOdoVal };
+
+  document.getElementById('status').textContent = '● LIVE - Tracking...';
+  document.getElementById('dot').classList.add('live');
+  document.getElementById('startBtn').disabled = true;
+  document.getElementById('pauseBtn').disabled = false;
+  document.getElementById('pauseBtn').textContent = '⏸ PAUSE';
+  document.getElementById('routeInfo').textContent = 'Tracking shuru... GPS signal ka wait karein.';
+  updateDistanceUI('+0 m');
+  drawRoute();
+
+  await requestWakeLock();
+  await startGpsWatch();
+  startTimer();
+  saveCurrentTripOffline();
+}
+
+function drawRoute() {
+  const c = document.getElementById('routeCanvas');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (routePts.length < 2) {
+    ctx.fillStyle = '#888';
+    ctx.font = '13px Arial';
+    ctx.fillText('START dabate hi live route yahan banega...', 10, 70);
+    return;
+  }
+  const lats = routePts.map(p => p.lat), lons = routePts.map(p => p.lon);
+  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+  const minLon = Math.min(...lons), maxLon = Math.max(...lons);
+  const pad = 20, w = c.width - pad * 2, h = c.height - pad * 2;
+  const X = lon => pad + ((lon - minLon) / ((maxLon - minLon) || 0.0001)) * w;
+  const Y = lat => pad + ((maxLat - lat) / ((maxLat - minLat) || 0.0001)) * h;
+  ctx.strokeStyle = '#0f7a3d';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  routePts.forEach((p, i) => {
+    const x = X(p.lon), y = Y(p.lat);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  const last = routePts[routePts.length - 1];
+  ctx.fillStyle = '#d32f2f';
+  ctx.beginPath(); ctx.arc(X(last.lon), Y(last.lat), 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#0f7a3d';
+  ctx.beginPath(); ctx.arc(X(routePts[0].lon), Y(routePts[0].lat), 5, 0, Math.PI * 2); ctx.fill();
+}
+
+async function togglePause() {
+  if (!isTripActive) return;
+  paused = !paused;
+  if (paused) {
+    pauseStart = Date.now();
+    lastPos = null; // Prevent paused distance from being added on resume
+    spikeCount = 0;
+    document.getElementById('pauseBtn').textContent = '▶ RESUME';
+    document.getElementById('status').textContent = 'Paused';
+    document.getElementById('dot').classList.remove('live');
+    releaseWakeLock();
+  } else {
+    if (pauseStart) pauseTotal += (Date.now() - pauseStart);
+    pauseStart = 0;
+    lastPos = null;
+    spikeCount = 0;
+    document.getElementById('pauseBtn').textContent = '⏸ PAUSE';
+    document.getElementById('status').textContent = '● LIVE - Tracking...';
+    document.getElementById('dot').classList.add('live');
+    await requestWakeLock();
+    if (watchId === null) await startGpsWatch();
+    startTimer();
+  }
+  saveCurrentTripOffline();
+}
+
+async function stopTrip() {
+  if (!isTripActive && !currentTrip) {
+    alert('Koi trip chal nahi rahi');
+    return;
+  }
+  const endOdo = prompt('End Odometer KM (optional, khali chhod sakte hain):', '');
+  if (endOdo === null && !confirm('Bina End Odometer ke trip save karein?')) return;
+
+  let endOdoVal = endOdo && endOdo.trim() !== '' && !isNaN(endOdo) ? parseFloat(endOdo) : null;
+  if (startOdoVal !== null && endOdoVal !== null && endOdoVal < startOdoVal) {
+    alert('⚠ Odometer peeche nahi ja sakta!\nStart: ' + startOdoVal + '\nTumne dala: ' + endOdoVal + '\nIsliye End = Start rakha gaya (Ascending Only).');
+    endOdoVal = startOdoVal;
+  }
+  document.getElementById('endKmShow').textContent = endOdoVal !== null ? endOdoVal : '-';
+  const odoDiff = (startOdoVal !== null && endOdoVal !== null) ? (endOdoVal - startOdoVal) : null;
+  document.getElementById('odoDiff').textContent = odoDiff !== null ? fmt(odoDiff) + ' KM' : '-';
+
+  if (paused && pauseStart) {
+    pauseTotal += Date.now() - pauseStart;
+    paused = false;
+  }
+  if (startTime) {
+    elapsed = Date.now() - startTime - pauseTotal;
+    document.getElementById('time').textContent = formatTime(elapsed);
+  }
+
+  await stopGpsWatch();
+  if (timerInt) { clearInterval(timerInt); timerInt = null; }
+  releaseWakeLock();
+  isTripActive = false;
+
+  const latestFrom = document.getElementById('from').value;
+  const latestTo = document.getElementById('to').value;
+  const gpsKm = totalDist / 1000;
+  const rec = {
+    ...currentTrip,
+    purpose: document.getElementById('purpose').value,
+    driver: document.getElementById('driver').value,
+    vehicle: document.getElementById('vehicle').value,
+    from: latestFrom,
+    to: latestTo,
+    gpsKm: fmt(gpsKm),
+    fwdKm: fmt(fwdDist / 1000),
+    retKm: fmt(retDist / 1000),
+    odoKm: odoDiff !== null ? fmt(odoDiff) : '',
+    endOdo: endOdoVal,
+    time: document.getElementById('time').textContent,
+    route: (latestFrom || '') + ' → ' + (latestTo || '')
+  };
+
+  trips.unshift(rec);
+  await saveTripsOffline();
+  clearCurrentTripOffline();
+  currentTrip = null;
+  render();
+
+  alert('Trip Saved!\nTOTAL: ' + fmt(gpsKm) + ' KM (' + Math.round(totalDist) + ' Meter)\nJane + Return sab + me juda\nTime: ' + rec.time + (odoDiff !== null ? '\nOdometer: ' + fmt(odoDiff) + ' KM' : ''));
+  document.getElementById('status').textContent = 'Saved ✓';
+  document.getElementById('dot').classList.remove('live');
+  document.getElementById('startBtn').disabled = false;
+  document.getElementById('pauseBtn').disabled = true;
+  document.getElementById('pauseBtn').textContent = '⏸ PAUSE';
+
+  if (document.getElementById('autoPhoneFile').checked) {
+    setTimeout(() => {
+      const data = JSON.stringify({ app: 'Kalyan Travel', savedAt: new Date().toISOString(), trips }, null, 2);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+      a.download = 'Kalyan-Travel-' + new Date().toISOString().slice(0, 10) + '-Trip-' + trips.length + '.json';
+      a.click();
+      requestPhoneStorage();
+    }, 400);
+  }
+}
+
+async function resetCurrent() {
+  if (isTripActive && !confirm('Chalti trip reset karein? Abhi ki reading hat jayegi.')) return;
+  await stopGpsWatch();
+  if (timerInt) { clearInterval(timerInt); timerInt = null; }
+  releaseWakeLock();
+  isTripActive = false; paused = false; pauseStart = 0; pauseTotal = 0; startTime = null; elapsed = 0;
+  currentTrip = null; lastPos = null; spikeCount = 0; totalDist = 0; peakDist = 0; fwdDist = 0; retDist = 0; points = 0; routePts = [];
+  clearCurrentTripOffline();
+
+  updateDistanceUI('+0 m');
+  document.getElementById('liveBar').style.width = '0%';
+  document.getElementById('time').textContent = '00:00:00';
+  document.getElementById('speed').textContent = '0 km/h';
+  document.getElementById('avg').textContent = '0 km/h';
+  document.getElementById('startKmShow').textContent = '-';
+  document.getElementById('endKmShow').textContent = '-';
+  document.getElementById('odoDiff').textContent = '-';
+  document.getElementById('status').textContent = 'Ready';
+  document.getElementById('dot').classList.remove('live');
+  document.getElementById('startBtn').disabled = false;
+  document.getElementById('pauseBtn').disabled = true;
+  document.getElementById('pauseBtn').textContent = '⏸ PAUSE';
+  drawRoute();
+}
+
+function render() {
+  let html = '', tot = 0;
+  trips.forEach((t, i) => {
+    tot += parseFloat(t.gpsKm || 0);
+    html += `<tr>
+      <td>${t.date || ''}<br><small>${t.purpose || ''} ${t.driver || ''}</small></td>
+      <td>${t.route || ''}<br><small>${t.vehicle || ''}</small></td>
+      <td><b>${t.gpsKm} KM</b><br><small>${Math.round(parseFloat(t.gpsKm || 0) * 1000)} Meter</small><br><small style="color:#0f7a3d">➡ ${t.fwdKm || '-'} + AUTO</small></td>
+      <td>${t.odoKm || '-'}</td>
+      <td>${t.time || ''}</td>
+      <td><button class="sec small" onclick="delTrip(${i})">✕</button></td>
+    </tr>`;
+  });
+  document.getElementById('list').innerHTML = html || '<tr><td colspan="6" style="text-align:center;color:#888">Koi trip nahi hai</td></tr>';
+  document.getElementById('totalKm').textContent = fmt(tot);
+  document.getElementById('totalM').textContent = Math.round(tot * 1000);
+}
+
+function delTrip(i) { if (confirm('Delete karein?')) { trips.splice(i, 1); saveTripsOffline(); render(); } }
+function clearAll() {
+  if (confirm('Saari trips delete?')) {
+    trips = [];
+    saveTripsOffline();
+    localStorage.removeItem('kalyan_trips_backup');
+    render();
+  }
+}
+
+function exportCSV() {
+  const csv = 'Date,Purpose,Driver,Vehicle,From,To,GPS KM,Odometer KM,Time\n' +
+    trips.map(t => [t.date, t.purpose, t.driver, t.vehicle, t.from, t.to, t.gpsKm, t.odoKm, t.time]
+      .map(x => '"' + String(x || '').replace(/"/g, '""') + '"').join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'kalyan-travel.csv';
+  a.click();
+}
+
+function shareWhatsApp() {
+  const tot = trips.reduce((s, t) => s + parseFloat(t.gpsKm || 0), 0);
+  const msg = 'KALYAN ENTERPRISES - TRAVEL DETAILS\n\nTotal Trips: ' + trips.length +
+    '\nTotal Distance: ' + fmt(tot) + ' KM\n\n' +
+    trips.slice(0, 5).map(t => (t.date || '') + ' | ' + (t.route || '') + ' | ' + t.gpsKm + ' KM (' + Math.round(parseFloat(t.gpsKm || 0) * 1000) + ' M)').join('\n');
+  window.open('https://wa.me/919644554496?text=' + encodeURIComponent(msg), '_blank');
+}
+
+// ===== OFFLINE STORAGE - IndexedDB + localStorage =====
+let db = null;
+function openDB() {
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open('KalyanTravelDB', 1);
+      r.onupgradeneeded = e => {
+        const d = e.target.result;
+        if (!d.objectStoreNames.contains('trips')) d.createObjectStore('trips', { keyPath: 'id', autoIncrement: true });
+        if (!d.objectStoreNames.contains('current')) d.createObjectStore('current', { keyPath: 'id' });
+      };
+      r.onsuccess = e => {
+        db = e.target.result;
+        document.getElementById('storageType').textContent = 'IndexedDB + localStorage (Double)';
+        res(db);
+      };
+      r.onerror = () => {
+        document.getElementById('storageType').textContent = 'localStorage (Fallback)';
+        res(null);
+      };
+    } catch(e) {
+      document.getElementById('storageType').textContent = 'localStorage (Fallback)';
+      res(null);
+    }
+  });
+}
+
+async function saveTripsOffline() {
+  localStorage.setItem('kalyan_trips', JSON.stringify(trips));
+  localStorage.setItem('kalyan_trips_backup', JSON.stringify({ savedAt: new Date().toISOString(), trips }));
+  document.getElementById('storageCount').textContent = trips.length + ' trips';
+  document.getElementById('lastSaved').textContent = 'Last Saved: ' + new Date().toLocaleTimeString('en-IN');
+  if (db) {
+    try {
+      const tx = db.transaction('trips', 'readwrite');
+      const st = tx.objectStore('trips');
+      st.clear();
+      trips.forEach(t => {
+        const copy = { ...t };
+        delete copy.id;
+        st.add(copy);
+      });
+    } catch(e) {}
+  }
+}
+
+function saveCurrentTripOffline() {
+  if (!isTripActive || !currentTrip) return;
+  const cur = {
+    savedAt: Date.now(),
+    totalDist, peakDist, fwdDist, retDist, points, lastPos,
+    routePts: routePts.slice(-1500),
+    startTime, elapsed, pauseTotal, paused, pauseStart, startOdoVal,
+    currentTrip,
+    purpose: document.getElementById('purpose').value,
+    driver: document.getElementById('driver').value,
+    vehicle: document.getElementById('vehicle').value,
+    from: document.getElementById('from').value,
+    to: document.getElementById('to').value,
+    startOdo: document.getElementById('startOdo').value
+  };
+  try { localStorage.setItem('kalyan_current_trip', JSON.stringify(cur)); } catch(e) {}
+  if (db) {
+    try {
+      const tx = db.transaction('current', 'readwrite');
+      tx.objectStore('current').put({ id: 1, ...cur });
+    } catch(e) {}
+  }
+}
+
+function clearCurrentTripOffline() {
+  localStorage.removeItem('kalyan_current_trip');
+  if (db) {
+    try {
+      const tx = db.transaction('current', 'readwrite');
+      tx.objectStore('current').delete(1);
+    } catch(e) {}
+  }
+}
+
+async function loadTripsOffline() {
+  try {
+    const l = JSON.parse(localStorage.getItem('kalyan_trips') || '[]');
+    if (Array.isArray(l) && l.length) trips = l;
+  } catch(e) {}
+
+  if (db) {
+    try {
+      const all = await new Promise(res => {
+        const tx = db.transaction('trips', 'readonly');
+        const req = tx.objectStore('trips').getAll();
+        req.onsuccess = () => res(req.result || []);
+        req.onerror = () => res([]);
+      });
+      if (all.length > trips.length) {
+        trips = all.map(({ id, ...rest }) => rest);
+        localStorage.setItem('kalyan_trips', JSON.stringify(trips));
+      }
+    } catch(e) {}
+  }
+  render();
+  document.getElementById('storageCount').textContent = trips.length + ' trips';
+
+  // Recover ongoing trip if app/browser closed mid-trip
+  let cur = null;
+  try { cur = JSON.parse(localStorage.getItem('kalyan_current_trip') || 'null'); } catch(e) {}
+  if (!cur && db) {
+    try {
+      cur = await new Promise(res => {
+        const tx = db.transaction('current', 'readonly');
+        const req = tx.objectStore('current').get(1);
+        req.onsuccess = () => res(req.result || null);
+        req.onerror = () => res(null);
+      });
+    } catch(e) {}
+  }
+
+  if (cur && cur.currentTrip) {
+    totalDist = Number(cur.totalDist || 0);
+    peakDist = Number(cur.peakDist || totalDist);
+    fwdDist = Number(cur.fwdDist || totalDist);
+    retDist = Number(cur.retDist || 0);
+    points = Number(cur.points || 0);
+    routePts = Array.isArray(cur.routePts) ? cur.routePts : [];
+    startTime = cur.startTime || Date.now();
+    pauseTotal = Number(cur.pauseTotal || 0);
+    startOdoVal = cur.startOdoVal ?? null;
+    currentTrip = cur.currentTrip;
+    isTripActive = true;
+    paused = true; // Recovered in safe paused state; tapping RESUME continues cleanly
+    pauseStart = cur.paused && cur.pauseStart ? cur.pauseStart : (cur.savedAt || Date.now());
+    elapsed = cur.elapsed || Math.max(0, pauseStart - startTime - pauseTotal);
+    lastPos = null;
+
+    if (cur.purpose) document.getElementById('purpose').value = cur.purpose;
+    if (cur.driver) document.getElementById('driver').value = cur.driver;
+    if (cur.vehicle) document.getElementById('vehicle').value = cur.vehicle;
+    if (cur.from) document.getElementById('from').value = cur.from;
+    if (cur.to) document.getElementById('to').value = cur.to;
+    if (cur.startOdo) document.getElementById('startOdo').value = cur.startOdo;
+    document.getElementById('startKmShow').textContent = startOdoVal !== null ? startOdoVal : '-';
+
+    updateDistanceUI('♻ Trip Recovered');
+    document.getElementById('time').textContent = formatTime(elapsed);
+    drawRoute();
+    document.getElementById('status').textContent = 'Recovered (Paused)';
+    document.getElementById('startBtn').disabled = true;
+    document.getElementById('pauseBtn').disabled = false;
+    document.getElementById('pauseBtn').textContent = '▶ RESUME';
+    document.getElementById('routeInfo').textContent = '♻ Purani trip recover hui! Continue karne ke liye ▶ RESUME ya save karne ke liye ■ STOP & SAVE dabao.';
+  }
+}
+
+function exportBackup() {
+  const data = JSON.stringify({ app: 'Kalyan Travel', exportedAt: new Date().toISOString(), trips }, null, 2);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  a.download = 'kalyan-travel-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+  alert('Backup download ho gaya! Ise Drive / WhatsApp me save karke rakho.');
+}
+
+function importBackup(e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const d = JSON.parse(rd.result);
+      const imp = d.trips || d;
+      if (!Array.isArray(imp)) throw 0;
+      if (confirm(imp.length + ' trips mile. Purane me jod dun? (OK=Jodo, Cancel=Replace)')) {
+        trips = [...imp, ...trips];
+      } else {
+        trips = imp;
+      }
+      saveTripsOffline();
+      render();
+      alert('Restore ho gaya! ' + imp.length + ' trips aaye.');
+    } catch(err) {
+      alert('Ye sahi JSON backup file nahi hai');
+    }
+  };
+  rd.readAsText(f);
+}
+
+setInterval(() => {
+  if (isTripActive && !paused) {
+    saveCurrentTripOffline();
+    document.getElementById('lastSaved').textContent = 'Auto-Saved: ' + new Date().toLocaleTimeString('en-IN') + ' (Trip chal rahi hai)';
+  }
+}, 5000);
+
+window.addEventListener('beforeunload', () => {
+  if (isTripActive) saveCurrentTripOffline();
+  if (trips.length) localStorage.setItem('kalyan_trips', JSON.stringify(trips));
+});
+
+openDB().then(() => loadTripsOffline());
+
+// ===== OFFLINE AUTO STATUS =====
+function updateOfflineAuto() {
+  const online = navigator.onLine;
+  const b = document.getElementById('offlineAutoBanner');
+  const net = document.getElementById('net');
+  if (!online) {
+    b.innerHTML = '📴 <b>MOBILE OFFLINE HAI</b> • Phir bhi <b>AUTO CALCULATE ON</b> hai • GPS se Meter/KM badhta rahega';
+    b.style.background = '#0f7a3d';
+    if (net) net.textContent = '● MOBILE OFFLINE • AUTO CALCULATE ON - GPS se chal raha hai';
+  } else {
+    b.innerHTML = '📶 <b>ONLINE</b> • Phir bhi calculation <b>100% OFFLINE</b> hoga • GPS se KM nikalta hai';
+    b.style.background = '#111';
+    if (net) net.textContent = '● ONLINE HAI, PAR CALCULATION OFFLINE - GPS se chal raha hai';
+  }
+}
+window.addEventListener('online', updateOfflineAuto);
+window.addEventListener('offline', updateOfflineAuto);
+updateOfflineAuto();
+
+// ===== PHONE STORAGE =====
+async function requestPhoneStorage() {
+  const el = document.getElementById('phonePersist');
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      const p = await navigator.storage.persist();
+      el.textContent = p ? '✅ Persistent - Phone me Pakka' : '⚠ Browser Storage - Backup file se bacha lo';
+    } else {
+      el.textContent = '✅ Phone Storage Ready';
+    }
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      document.getElementById('phoneSize').textContent = ((e.usage || 0) / 1024).toFixed(1) + ' KB use / ' + ((e.quota || 0) / 1024 / 1024).toFixed(0) + ' MB available';
+    }
+  } catch(err) { el.textContent = 'Phone Storage Ready'; }
+}
+requestPhoneStorage();
+
+function saveToPhoneNow() {
+  saveTripsOffline();
+  const data = JSON.stringify({
+    app: 'Kalyan Travel',
+    savedAt: new Date().toISOString(),
+    totalTrips: trips.length,
+    totalKm: trips.reduce((s, t) => s + parseFloat(t.gpsKm || 0), 0),
+    trips
+  }, null, 2);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  a.download = 'Kalyan-Travel-Phone-Storage.json';
+  a.click();
+  setTimeout(() => exportCSV(), 500);
+  document.getElementById('phoneFiles').style.display = 'block';
+  document.getElementById('phoneFiles').innerHTML = '✅ Phone me save ho gaya!<br>• <b>Download &gt; Kalyan-Travel-Phone-Storage.json</b><br>• <b>Download &gt; kalyan-travel.csv</b>';
+  alert('Phone me save ho gaya!\nDownload folder me 2 files gayi:\n1. Kalyan-Travel-Phone-Storage.json\n2. kalyan-travel.csv');
+}
+
+function showPhoneFiles() {
+  const el = document.getElementById('phoneFiles');
+  el.style.display = 'block';
+  el.innerHTML = '📂 <b>Phone me kahan milega:</b><br>1. File Manager &gt; <b>Download</b> folder kholo<br>2. <b>Kalyan-Travel-Phone-Storage.json</b> aur <b>kalyan-travel.csv</b> dikhegi<br><br>App ke andar IndexedDB me ' + trips.length + ' trips saved hain.';
+}
+
+// ===== PWA INSTALL + REAL SERVICE WORKER =====
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  document.getElementById('installHint').textContent = '✅ Install ready hai - upar INSTALL APP dabao';
+});
+
+async function installApp() {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    const r = await deferredPrompt.userChoice;
+    if (r.outcome === 'accepted') {
+      document.getElementById('installHint').textContent = '✅ Install ho gaya! Home Screen par Kalyan Travel icon dekho';
+    }
+    deferredPrompt = null;
+    return;
+  }
+  alert('INSTALL karne ke liye:\n\n1. Chrome me upar ⋮ (3 dot) dabao\n2. "Add to Home Screen" ya "Install App" dabao\n3. "Install" / "Add" dabao\n\nHome Screen par Kalyan Travel icon aa jayega.');
+}
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+window.addEventListener('appinstalled', () => {
+  document.getElementById('installHint').textContent = '✅ App Install ho gaya!';
+});
+</script>
+</body>
+</html>
