@@ -1,0 +1,8 @@
+{
+  "appId": "com.kalyanenterprises.order",
+  "appName": "Kalyan Order",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
