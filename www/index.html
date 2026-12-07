@@ -5670,6 +5670,464 @@ grant execute on function public.ke_config_delete(text, text, text) to anon, aut
   }
 })();
 <script src="./ke-fixes.js">
+<script>
+/* ===== KALYAN TRAVEL PRO UPGRADE INSIDE ORDER APP ===== */
+(function () {
+  var TRV_KEY = 'kalyan_travel_v1';
+  var ACT_KEY = 'kalyan_trv_active_v2';
+  var TABLE = 'salesman_travel';
+  var SQL = [
+    'create table if not exists public.salesman_travel (',
+    '  id text primary key, travel_date date not null, salesman text not null, salesman_id text,',
+    '  start_time timestamptz, start_lat double precision, start_lng double precision, start_km numeric,',
+    '  end_time timestamptz, end_lat double precision, end_lng double precision, end_km numeric,',
+    '  distance_km numeric, duration_min integer, note text, status text default \'on\',',
+    '  created_at timestamptz default now(), updated_at timestamptz default now()',
+    ');',
+    'create index if not exists salesman_travel_day_idx on public.salesman_travel (travel_date, salesman);',
+    'alter table public.salesman_travel enable row level security;',
+    'drop policy if exists "kalyan_all" on public.salesman_travel;',
+    'create policy "kalyan_all" on public.salesman_travel for all using (true) with check (true);',
+    "notify pgrst, 'reload schema';"
+  ].join('\n');
+
+  function $(id) { return document.getElementById(id); }
+  function E(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function dkey(d) { d = d || new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function dshow(k) { var p = String(k || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : k; }
+  function fmt(n) { return Number(n || 0).toFixed(2); }
+  function fmtTime(ms) {
+    var s = Math.max(0, Math.floor((ms || 0) / 1000));
+    return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor((s % 3600) / 60)) + ':' + pad(s % 60);
+  }
+  function hav(a, b) {
+    var R = 6371000, dLat = (b.lat - a.lat) * Math.PI / 180, dLon = (b.lon - a.lon) * Math.PI / 180;
+    var x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+  function loadTrips() { try { var a = JSON.parse(localStorage.getItem(TRV_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function saveTrips(a) { try { localStorage.setItem(TRV_KEY, JSON.stringify(a)); } catch (e) {} }
+  function getMe() { try { var r = getRole(); return (r && r.role === 'salesman') ? r : null; } catch (e) { return null; } }
+  function capGeo() { try { return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation) || null; } catch (e) { return null; } }
+
+  var watchId = null, watchType = null, timerInt = null;
+  var st = { active: false, paused: false, id: '', startTime: 0, pauseStart: 0, pauseTotal: 0, totalDist: 0, peakDist: 0, points: 0, lastPos: null, spike: 0, routePts: [], startOdo: null, lastUpd: 0 };
+
+  function buildSalesmanTravelUI() {
+    var pg = $('salesmanTravelPage'); if (!pg) return;
+    pg.innerHTML =
+      '<div class="trvHead" style="background:#0f7a3d"><h2>🚗 KALYAN TRAVEL</h2><p id="kt_who">Offline • GPS Actual Distance • Running KM</p></div>' +
+      '<div id="kt_netBar" style="margin:10px 0;background:#111;color:#fff;border-radius:12px;padding:10px;text-align:center;font-size:12.5px">📶 GPS se Auto Calculate ON</div>' +
+      '<div class="trvBox">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span><span id="kt_dot" style="width:12px;height:12px;border-radius:50%;background:#999;display:inline-block"></span> <b id="kt_status">Ready</b></span><span id="kt_gpsAcc" style="padding:3px 8px;border-radius:20px;font-size:11px;background:#e8f5e9;color:#0f7a3d;font-weight:700">GPS: --</span></div>' +
+        '<div id="kt_dist" style="font-size:40px;font-weight:800;text-align:center;line-height:1">0.00 <span style="font-size:18px">KM</span></div>' +
+        '<div style="text-align:center;font-size:24px;font-weight:800;color:#0f7a3d;margin:2px 0"><span id="kt_distM">0</span> <span style="font-size:13px">METER</span></div>' +
+        '<div style="text-align:center;margin-top:4px"><span style="background:#0f7a3d;color:#fff;padding:4px 12px;border-radius:20px;font-size:11.5px;font-weight:700">⬆ ONLY ASCENDING • Kabhi Kam Nahi Hoga</span></div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px;text-align:center;font-size:11.5px">' +
+          '<div style="background:#e8f5e9;padding:8px;border-radius:10px">➡ JANE + RETURN<br><b id="kt_fwd" style="font-size:15px">0 m</b></div>' +
+          '<div style="background:#fff3e0;padding:8px;border-radius:10px">⬅ RETURN<br><b style="font-size:15px">AUTO +</b></div>' +
+          '<div style="background:#e3f2fd;padding:8px;border-radius:10px">TOTAL (+)<br><b id="kt_tot2" style="font-size:15px">0 m</b></div>' +
+        '</div>' +
+        '<div style="display:flex;justify-content:space-between;font-size:11.5px;margin-top:8px;background:#f0fdf4;padding:8px;border-radius:8px"><span>🟢 <b id="kt_liveTag">LIVE</b> • <span id="kt_lastUpd">--</span></span><span>Lat: <b id="kt_lat">--</b> Lon: <b id="kt_lon">--</b></span></div>' +
+        '<div style="margin-top:8px"><canvas id="kt_canvas" width="340" height="130" style="width:100%;height:130px;background:#eef6ff;border-radius:10px;border:1px solid #dbeafe"></canvas></div>' +
+        '<div style="margin-top:6px"><div style="display:flex;justify-content:space-between;font-size:12px"><span>Is trip me abhi chala:</span><b id="kt_step">+0 m</b></div><div style="background:#eee;height:8px;border-radius:10px;overflow:hidden;margin-top:4px"><div id="kt_bar" style="height:100%;width:0%;background:#0f7a3d"></div></div></div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' +
+          '<div style="background:#f7f9fb;border-radius:10px;padding:9px;text-align:center"><b id="kt_time" style="display:block;font-size:17px">00:00:00</b><span style="font-size:11.5px;color:#666">Travel Time</span></div>' +
+          '<div style="background:#f7f9fb;border-radius:10px;padding:9px;text-align:center"><b id="kt_speed" style="display:block;font-size:17px">0 km/h</b><span style="font-size:11.5px;color:#666">Current Speed</span></div>' +
+          '<div style="background:#f7f9fb;border-radius:10px;padding:9px;text-align:center"><b id="kt_avg" style="display:block;font-size:17px">0 km/h</b><span style="font-size:11.5px;color:#666">Avg Speed</span></div>' +
+          '<div style="background:#f7f9fb;border-radius:10px;padding:9px;text-align:center"><b id="kt_pts" style="display:block;font-size:17px">0 pts</b><span style="font-size:11.5px;color:#666">GPS Points</span></div>' +
+        '</div>' +
+        '<div style="margin-top:8px;font-size:12px;color:#666;text-align:center">Start KM: <b id="kt_odoS">-</b> • End KM: <b id="kt_odoE">-</b> • Odo Diff: <b id="kt_odoD">-</b></div>' +
+      '</div>' +
+      '<div class="trvBox">' +
+        '<label class="trvLbl">Trip Type / Purpose</label><select id="kt_purpose" class="trvInp"><option>Salesman Visit</option><option>Delivery</option><option>Collection</option><option>Office Work</option><option>Personal</option><option>Other</option></select>' +
+        '<div style="display:flex;gap:8px"><div style="flex:1"><label class="trvLbl">Salesman Name</label><input id="kt_driver" class="trvInp" placeholder="Name"></div><div style="flex:1"><label class="trvLbl">Vehicle No.</label><input id="kt_vehicle" class="trvInp" placeholder="CG 04 ..."></div></div>' +
+        '<div style="display:flex;gap:8px"><div style="flex:1"><label class="trvLbl">Start Odometer (Optional)</label><input id="kt_startOdo" class="trvInp" type="number" inputmode="decimal" placeholder="e.g. 45210"></div><div style="flex:1"><label class="trvLbl">Start Place</label><input id="kt_from" class="trvInp" placeholder="Korba / Raipur"></div></div>' +
+        '<label class="trvLbl">To / Destination</label><input id="kt_to" class="trvInp" placeholder="Shop / Market Area">' +
+        '<div style="display:flex;gap:8px;margin-top:8px"><button id="kt_startBtn" class="trvBtn trvGo" style="background:#0f7a3d" onclick="ktStart()">▶ START TRIP</button><button id="kt_pauseBtn" class="trvBtn" style="background:#ff9800;color:#fff" onclick="ktPause()" disabled>⏸ PAUSE</button></div>' +
+        '<div style="display:flex;gap:8px;margin-top:6px"><button class="trvBtn trvStop" onclick="ktStop()">■ STOP &amp; SAVE</button><button class="trvBtn" style="background:#eef2f5;color:#111" onclick="ktReset()">Reset</button></div>' +
+        '<div id="kt_routeInfo" style="font-size:12.5px;color:#444;margin-top:8px">Trip start karne par live route yahan dikhega.</div>' +
+        '<div id="kt_cloud" class="trvCloud"></div>' +
+      '</div>' +
+      '<div class="trvBox">' +
+        '<h3 style="margin:0 0 8px;font-size:16px">🧾 Saved Trips - Total: <span id="kt_totalKm">0.00</span> KM (<span id="kt_totalM">0</span> Meter)</h3>' +
+        '<div style="display:flex;gap:8px;margin-bottom:10px"><button class="trvBtn" style="background:#eef2f5;color:#111;padding:10px;font-size:13px" onclick="ktExportCSV()">⬇ Export CSV</button><button class="trvBtn" style="background:#25D366;color:#fff;padding:10px;font-size:13px" onclick="ktShareWA()">WhatsApp Share</button></div>' +
+        '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr style="background:#f7f9fb"><th style="padding:7px;text-align:left">Date</th><th style="padding:7px;text-align:left">Route / Veh</th><th style="padding:7px;text-align:left">GPS KM</th><th style="padding:7px;text-align:left">Odo KM</th><th style="padding:7px;text-align:left">Time</th></tr></thead><tbody id="kt_list"></tbody></table></div>' +
+      '</div>' +
+      '<button type="button" class="trvBtn trvBack" onclick="trvBack()">← BACK</button>';
+  }
+
+  function drawRoute() {
+    var c = $('kt_canvas'); if (!c) return;
+    var ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height);
+    if (st.routePts.length < 2) {
+      ctx.fillStyle = '#888'; ctx.font = '13px Arial';
+      ctx.fillText('START dabate hi live route yahan banega...', 10, 68);
+      return;
+    }
+    var lats = st.routePts.map(function (p) { return p.lat; }), lons = st.routePts.map(function (p) { return p.lon; });
+    var minLat = Math.min.apply(null, lats), maxLat = Math.max.apply(null, lats);
+    var minLon = Math.min.apply(null, lons), maxLon = Math.max.apply(null, lons);
+    var padPx = 18, w = c.width - padPx * 2, h = c.height - padPx * 2;
+    var X = function (lon) { return padPx + ((lon - minLon) / ((maxLon - minLon) || 0.0001)) * w; };
+    var Y = function (lat) { return padPx + ((maxLat - lat) / ((maxLat - minLat) || 0.0001)) * h; };
+    ctx.strokeStyle = '#0f7a3d'; ctx.lineWidth = 3; ctx.beginPath();
+    st.routePts.forEach(function (p, i) { var x = X(p.lon), y = Y(p.lat); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+    ctx.stroke();
+    var first = st.routePts[0], last = st.routePts[st.routePts.length - 1];
+    ctx.fillStyle = '#0f7a3d'; ctx.beginPath(); ctx.arc(X(first.lon), Y(first.lat), 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#d32f2f'; ctx.beginPath(); ctx.arc(X(last.lon), Y(last.lat), 6, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function updateUI() {
+    if (!$('kt_dist')) return;
+    var kmStr = fmt(st.totalDist / 1000), mStr = Math.round(st.totalDist);
+    $('kt_dist').innerHTML = kmStr + ' <span style="font-size:18px">KM</span>';
+    $('kt_distM').textContent = mStr;
+    var dTxt = st.totalDist >= 1000 ? kmStr + ' KM' : mStr + ' m';
+    $('kt_fwd').textContent = dTxt; $('kt_tot2').textContent = dTxt;
+    $('kt_bar').style.width = Math.min(100, (st.totalDist % 1000) / 10) + '%';
+    $('kt_pts').textContent = st.points + ' pts';
+    if (st.startTime) {
+      var el = st.paused ? Math.max(0, (st.pauseStart || Date.now()) - st.startTime - st.pauseTotal) : (Date.now() - st.startTime - st.pauseTotal);
+      $('kt_time').textContent = fmtTime(el);
+      var hrs = el / 3600000;
+      $('kt_avg').textContent = hrs > 0 ? Math.round((st.totalDist / 1000) / hrs) + ' km/h' : '0 km/h';
+    }
+    drawRoute();
+  }
+
+  function saveActive() {
+    if (!st.active) { try { localStorage.removeItem(ACT_KEY); } catch (e) {} return; }
+    try {
+      localStorage.setItem(ACT_KEY, JSON.stringify({
+        st: Object.assign({}, st, { routePts: st.routePts.slice(-1200) }),
+        purpose: ($('kt_purpose') || {}).value || '', driver: ($('kt_driver') || {}).value || '',
+        vehicle: ($('kt_vehicle') || {}).value || '', startOdo: ($('kt_startOdo') || {}).value || '',
+        from: ($('kt_from') || {}).value || '', to: ($('kt_to') || {}).value || ''
+      }));
+    } catch (e) {}
+  }
+
+  function onGps(pos) {
+    if (!st.active || st.paused || !pos || !pos.coords) return;
+    var acc = Number(pos.coords.accuracy || 0);
+    if ($('kt_gpsAcc')) $('kt_gpsAcc').textContent = 'GPS: ±' + Math.round(acc) + 'm';
+    if (acc > 80) { if ($('kt_liveTag')) $('kt_liveTag').textContent = 'WEAK GPS'; return; }
+    var cur = { lat: pos.coords.latitude, lon: pos.coords.longitude, t: Date.now() };
+    if ($('kt_lat')) $('kt_lat').textContent = cur.lat.toFixed(5);
+    if ($('kt_lon')) $('kt_lon').textContent = cur.lon.toFixed(5);
+    if ($('kt_lastUpd')) $('kt_lastUpd').textContent = new Date().toLocaleTimeString('en-IN');
+    if ($('kt_liveTag')) $('kt_liveTag').textContent = 'LIVE • REALTIME';
+
+    var spd = (typeof pos.coords.speed === 'number' && !isNaN(pos.coords.speed) && pos.coords.speed >= 0) ? pos.coords.speed * 3.6 : 0;
+    if (!spd && st.lastPos) { var dt0 = (cur.t - st.lastPos.t) / 1000; if (dt0 > 0) spd = (hav(st.lastPos, cur) / dt0) * 3.6; }
+    if ($('kt_speed')) $('kt_speed').textContent = Math.round(spd) + ' km/h';
+
+    if (!st.lastPos) {
+      st.lastPos = cur; st.points++; st.routePts.push(cur); st.spike = 0;
+      if ($('kt_step')) $('kt_step').textContent = '• GPS Lock OK';
+    } else {
+      var d = hav(st.lastPos, cur), dt = Math.max(0.5, (cur.t - st.lastPos.t) / 1000), kmh = (d / dt) * 3.6;
+      var minStep = Math.max(3, Math.min(12, acc * 0.25));
+      if (kmh > 180 && d > 150) {
+        st.spike = (st.spike || 0) + 1;
+        if (st.spike >= 3) { st.lastPos = cur; st.spike = 0; }
+        if ($('kt_step')) $('kt_step').textContent = '• Jump ignore';
+      } else if (d >= minStep) {
+        st.spike = 0;
+        var nt = st.totalDist + d;
+        if (nt >= st.peakDist) { st.totalDist = nt; st.peakDist = nt; }
+        st.lastPos = cur; st.points++; st.routePts.push(cur);
+        if ($('kt_step')) $('kt_step').textContent = '⬆ +' + Math.round(d) + ' m';
+      } else {
+        st.spike = 0;
+        if ($('kt_step')) $('kt_step').textContent = '• Khada / <' + Math.round(minStep) + 'm';
+      }
+    }
+    if (st.totalDist < st.peakDist) st.totalDist = st.peakDist;
+    updateUI();
+    saveActive();
+  }
+
+  async function startGps() {
+    if (watchId !== null) return;
+    watchId = 'starting';
+    var cg = capGeo();
+    if (cg) {
+      try {
+        await cg.requestPermissions();
+        watchType = 'cap';
+        watchId = await cg.watchPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }, function (p, e) { if (!e && p) onGps(p); });
+        return;
+      } catch (e) { watchId = null; }
+    }
+    if ('geolocation' in navigator) {
+      watchType = 'web';
+      watchId = navigator.geolocation.watchPosition(onGps, function (err) {
+        if ($('kt_routeInfo')) $('kt_routeInfo').textContent = 'GPS Error: ' + (err.message || err) + ' - Location ON karein.';
+      }, { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 });
+    } else { watchId = null; }
+  }
+
+  async function stopGps() {
+    var id = watchId, tp = watchType; watchId = null; watchType = null;
+    if (id === null || id === 'starting') return;
+    try {
+      if (tp === 'cap' && capGeo()) await capGeo().clearWatch({ id: String(id) });
+      else if ('geolocation' in navigator) navigator.geolocation.clearWatch(id);
+    } catch (e) {}
+  }
+
+  function startTimer() {
+    if (timerInt) clearInterval(timerInt);
+    timerInt = setInterval(function () { if (st.active && !st.paused) updateUI(); }, 500);
+  }
+
+  function renderSavedList() {
+    var tb = $('kt_list'); if (!tb) return;
+    var me = getMe(), nm = me ? String(me.name || '').toLowerCase() : '';
+    var list = loadTrips().filter(function (t) { return !nm || String(t.salesman || '').toLowerCase() === nm; }).slice().reverse();
+    var tot = 0, html = '';
+    list.forEach(function (t) {
+      var km = parseFloat(t.gpsKm != null ? t.gpsKm : (t.distanceKm != null ? t.distanceKm : 0)) || 0;
+      tot += km;
+      var route = t.route || ((t.from || '') + ' → ' + (t.to || '')) || t.note || '-';
+      html += '<tr style="border-bottom:1px solid #eee"><td style="padding:7px">' + E(t.dtText || dshow(t.date) || '') + '<br><small style="color:#666">' + E(t.purpose || '') + '</small></td>' +
+        '<td style="padding:7px">' + E(route) + '<br><small style="color:#666">' + E(t.vehicle || '') + '</small></td>' +
+        '<td style="padding:7px"><b>' + fmt(km) + ' KM</b><br><small>' + Math.round(km * 1000) + ' m</small></td>' +
+        '<td style="padding:7px">' + E(t.odoKm || '-') + '</td>' +
+        '<td style="padding:7px">' + E(t.timeText || (t.durationMin != null ? (t.durationMin + ' min') : '-')) + '</td></tr>';
+    });
+    tb.innerHTML = html || '<tr><td colspan="5" style="text-align:center;color:#888;padding:12px">Abhi koi saved trip nahi hai</td></tr>';
+    if ($('kt_totalKm')) $('kt_totalKm').textContent = fmt(tot);
+    if ($('kt_totalM')) $('kt_totalM').textContent = Math.round(tot * 1000);
+  }
+
+  window.ktStart = async function () {
+    if (st.active) { alert('Trip already chal rahi hai'); return; }
+    var me = getMe(), odoStr = ($('kt_startOdo').value || '').trim();
+    st = {
+      active: true, paused: false, id: 'TR' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      startTime: Date.now(), pauseStart: 0, pauseTotal: 0, totalDist: 0, peakDist: 0, points: 0, lastPos: null, spike: 0, routePts: [],
+      startOdo: (odoStr !== '' && !isNaN(odoStr)) ? parseFloat(odoStr) : null, lastUpd: 0
+    };
+    $('kt_odoS').textContent = st.startOdo !== null ? st.startOdo : '-';
+    $('kt_odoE').textContent = '-'; $('kt_odoD').textContent = '-';
+    $('kt_status').textContent = '● LIVE - Tracking...';
+    $('kt_dot').style.background = '#22c55e';
+    $('kt_startBtn').disabled = true; $('kt_pauseBtn').disabled = false; $('kt_pauseBtn').textContent = '⏸ PAUSE';
+    $('kt_routeInfo').textContent = 'Tracking shuru... GPS signal ka wait karein.';
+
+    var all = loadTrips();
+    all.push({
+      id: st.id, date: dkey(), salesman: (me && me.name) || $('kt_driver').value || 'Salesman',
+      startTime: new Date(st.startTime).toISOString(), startLat: null, startLng: null, startKm: st.startOdo,
+      note: [$('kt_purpose').value, $('kt_vehicle').value, ($('kt_from').value || $('kt_to').value) ? ($('kt_from').value + ' → ' + $('kt_to').value) : ''].filter(Boolean).join(' | '),
+      status: 'on', synced: 0, rev: 1
+    });
+    saveTrips(all); saveActive(); updateUI(); startTimer(); await startGps();
+    if (typeof travelPushPending === 'function') travelPushPending();
+  };
+
+  window.ktPause = async function () {
+    if (!st.active) return;
+    st.paused = !st.paused;
+    st.lastPos = null; st.spike = 0;
+    if (st.paused) {
+      st.pauseStart = Date.now();
+      $('kt_pauseBtn').textContent = '▶ RESUME'; $('kt_status').textContent = 'Paused'; $('kt_dot').style.background = '#ff9800';
+    } else {
+      if (st.pauseStart) st.pauseTotal += (Date.now() - st.pauseStart);
+      st.pauseStart = 0;
+      $('kt_pauseBtn').textContent = '⏸ PAUSE'; $('kt_status').textContent = '● LIVE - Tracking...'; $('kt_dot').style.background = '#22c55e';
+      if (watchId === null) await startGps();
+      startTimer();
+    }
+    saveActive();
+  };
+
+  window.ktStop = async function () {
+    if (!st.active) { alert('Koi trip chal nahi rahi'); return; }
+    var endOdo = prompt('End Odometer KM (optional, khali chhod sakte hain):', '');
+    if (endOdo === null && !confirm('Bina End Odometer ke trip save karein?')) return;
+    var endOdoVal = (endOdo && endOdo.trim() !== '' && !isNaN(endOdo)) ? parseFloat(endOdo) : null;
+    if (st.startOdo !== null && endOdoVal !== null && endOdoVal < st.startOdo) {
+      alert('⚠ Odometer peeche nahi ja sakta! End = Start rakha gaya.'); endOdoVal = st.startOdo;
+    }
+    if (st.paused && st.pauseStart) { st.pauseTotal += (Date.now() - st.pauseStart); st.paused = false; }
+    var elapsed = Math.max(0, Date.now() - st.startTime - st.pauseTotal);
+    var odoDiff = (st.startOdo !== null && endOdoVal !== null) ? (endOdoVal - st.startOdo) : null;
+    $('kt_odoE').textContent = endOdoVal !== null ? endOdoVal : '-';
+    $('kt_odoD').textContent = odoDiff !== null ? fmt(odoDiff) + ' KM' : '-';
+
+    await stopGps();
+    if (timerInt) { clearInterval(timerInt); timerInt = null; }
+    var gpsKm = st.totalDist / 1000;
+    var purpose = $('kt_purpose').value, veh = $('kt_vehicle').value.trim(), from = $('kt_from').value.trim(), to = $('kt_to').value.trim(), drv = $('kt_driver').value.trim();
+    var durMin = Math.max(0, Math.round(elapsed / 60000));
+    var firstPt = st.routePts[0] || null, lastPt = st.routePts[st.routePts.length - 1] || null;
+    var noteStr = [purpose, veh ? ('Veh: ' + veh) : '', (from || to) ? (from + ' → ' + to) : '', 'GPS: ' + fmt(gpsKm) + ' km (' + Math.round(st.totalDist) + ' m)', odoDiff !== null ? ('Odo: ' + fmt(odoDiff) + ' km') : ''].filter(Boolean).join(' | ');
+
+    var all = loadTrips(), rec = all.find(function (x) { return x.id === st.id; });
+    if (!rec) { rec = { id: st.id, date: dkey(), salesman: drv || 'Salesman', startTime: new Date(st.startTime).toISOString() }; all.push(rec); }
+    rec.endTime = new Date().toISOString();
+    rec.startLat = firstPt ? firstPt.lat : null; rec.startLng = firstPt ? firstPt.lon : null;
+    rec.endLat = lastPt ? lastPt.lat : null; rec.endLng = lastPt ? lastPt.lon : null;
+    rec.startKm = st.startOdo; rec.endKm = endOdoVal;
+    rec.distanceKm = odoDiff !== null ? Math.round(odoDiff * 10) / 10 : Math.round(gpsKm * 10) / 10;
+    rec.durationMin = durMin; rec.note = noteStr; rec.status = 'done'; rec.synced = 0; rec.rev = (rec.rev || 0) + 1;
+    rec.purpose = purpose; rec.vehicle = veh; rec.from = from; rec.to = to; rec.route = (from || '') + ' → ' + (to || '');
+    rec.gpsKm = fmt(gpsKm); rec.odoKm = odoDiff !== null ? fmt(odoDiff) : ''; rec.timeText = fmtTime(elapsed); rec.dtText = new Date().toLocaleString('en-IN');
+
+    saveTrips(all);
+    st.active = false; saveActive();
+    $('kt_status').textContent = 'Saved ✓'; $('kt_dot').style.background = '#999';
+    $('kt_startBtn').disabled = false; $('kt_pauseBtn').disabled = true; $('kt_pauseBtn').textContent = '⏸ PAUSE';
+    renderSavedList();
+    if (typeof travelPushPending === 'function') travelPushPending();
+    alert('Trip Saved!\nTOTAL GPS: ' + fmt(gpsKm) + ' KM (' + Math.round(st.totalDist) + ' Meter)\nTime: ' + rec.timeText + (odoDiff !== null ? '\nOdometer: ' + fmt(odoDiff) + ' KM' : ''));
+  };
+
+  window.ktReset = async function () {
+    if (st.active && !confirm('Chalti trip reset karein?')) return;
+    await stopGps(); if (timerInt) { clearInterval(timerInt); timerInt = null; }
+    st = { active: false, paused: false, id: '', startTime: 0, pauseStart: 0, pauseTotal: 0, totalDist: 0, peakDist: 0, points: 0, lastPos: null, spike: 0, routePts: [], startOdo: null, lastUpd: 0 };
+    saveActive(); updateUI();
+    $('kt_time').textContent = '00:00:00'; $('kt_speed').textContent = '0 km/h'; $('kt_avg').textContent = '0 km/h';
+    $('kt_status').textContent = 'Ready'; $('kt_dot').style.background = '#999';
+    $('kt_startBtn').disabled = false; $('kt_pauseBtn').disabled = true;
+  };
+
+  window.ktExportCSV = function () {
+    var list = loadTrips(); if (!list.length) { alert('Koi trip nahi hai'); return; }
+    var csv = 'Date,Salesman,Purpose,Vehicle,Route,GPS KM,Odo KM,Time,Note\n' +
+      list.map(function (t) { return [t.dtText || t.date, t.salesman, t.purpose, t.vehicle, t.route, t.gpsKm || t.distanceKm, t.odoKm, t.timeText || t.durationMin, t.note].map(function (x) { return '"' + String(x || '').replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
+    if (typeof saveOrShareFile === 'function') saveOrShareFile('kalyan-travel.csv', csv, 'text/csv');
+    else { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'kalyan-travel.csv'; a.click(); }
+  };
+
+  window.ktShareWA = function () {
+    var list = loadTrips(), tot = list.reduce(function (s, t) { return s + (parseFloat(t.gpsKm || t.distanceKm || 0) || 0); }, 0);
+    var msg = 'KALYAN ENTERPRISES - TRAVEL DETAILS\n\nTotal Trips: ' + list.length + '\nTotal Distance: ' + fmt(tot) + ' KM\n\n' +
+      list.slice(-5).reverse().map(function (t) { return (t.dtText || t.date) + ' | ' + (t.route || t.note || '-') + ' | ' + fmt(t.gpsKm || t.distanceKm || 0) + ' KM'; }).join('\n');
+    var url = 'https://wa.me/919644554496?text=' + encodeURIComponent(msg);
+    if (typeof openExternalUrl === 'function') openExternalUrl(url); else window.open(url, '_blank');
+  };
+
+  window.openSalesmanTravel = function () {
+    var me = getMe(); if (!me) { alert('Ye option sirf Salesman ke liye hai'); return; }
+    try { hideMainPagesForDetail(); } catch (e) {}
+    if (!$('kt_dist')) buildSalesmanTravelUI();
+    $('kt_who').textContent = 'Salesman: ' + (me.name || '') + ' • ' + dshow(dkey());
+    if (!$('kt_driver').value) $('kt_driver').value = me.name || '';
+    try {
+      var act = JSON.parse(localStorage.getItem(ACT_KEY) || 'null');
+      if (act && act.st && act.st.active && !st.active) {
+        st = act.st;
+        if (act.purpose) $('kt_purpose').value = act.purpose;
+        if (act.driver) $('kt_driver').value = act.driver;
+        if (act.vehicle) $('kt_vehicle').value = act.vehicle;
+        if (act.startOdo) $('kt_startOdo').value = act.startOdo;
+        if (act.from) $('kt_from').value = act.from;
+        if (act.to) $('kt_to').value = act.to;
+        $('kt_odoS').textContent = st.startOdo !== null ? st.startOdo : '-';
+        $('kt_startBtn').disabled = true; $('kt_pauseBtn').disabled = false;
+        $('kt_pauseBtn').textContent = st.paused ? '▶ RESUME' : '⏸ PAUSE';
+        $('kt_status').textContent = st.paused ? 'Paused' : '● LIVE - Tracking...';
+        $('kt_dot').style.background = st.paused ? '#ff9800' : '#22c55e';
+        updateUI();
+        if (!st.paused) { startTimer(); startGps(); }
+      }
+    } catch (e) {}
+    renderSavedList();
+    $('salesmanTravelPage').style.display = 'block';
+    try { window.scrollTo(0, 0); } catch (e) {}
+    if (typeof travelPushPending === 'function') travelPushPending();
+  };
+
+  /* ===== UPGRADED ADMIN TRAVEL REPORT (Today / Yesterday / All Days + Full Details + CSV) ===== */
+  function buildReportUI() {
+    var rp = $('travelReportPage'); if (!rp) return;
+    rp.innerHTML =
+      '<div class="trvHead" style="background:#1565C0"><h2>🚚 TRAVEL REPORT</h2><p>Salesman ka GPS + Odometer Travel Detail</p></div>' +
+      '<div class="trvBox">' +
+        '<div style="display:flex;gap:6px;margin-bottom:8px"><button type="button" class="trvBtn" style="background:#1A8A3A;color:#fff;padding:10px;font-size:13px" onclick="ktrQuick(0)">AAJ</button><button type="button" class="trvBtn" style="background:#fff;color:#1A8A3A;border:1.5px solid #1A8A3A;padding:10px;font-size:13px" onclick="ktrQuick(-1)">KAL</button><button type="button" class="trvBtn" style="background:#1565C0;color:#fff;padding:10px;font-size:13px" onclick="ktrQuick(\'all\')">SABHI DIN</button></div>' +
+        '<label class="trvLbl">Tareekh chuno</label><input id="ktr_date" class="trvInp" type="date" onchange="ktrLoad()">' +
+        '<div style="display:flex;gap:8px"><button type="button" class="trvBtn" style="background:#1565C0;color:#fff" onclick="ktrLoad()">🔄 REFRESH</button><button type="button" class="trvBtn" style="background:#FF7A00;color:#fff" onclick="ktExportCSV()">⬇ CSV</button></div>' +
+        '<div id="ktr_msg" class="trvMsg"></div><div id="ktr_body" style="margin-top:12px"></div>' +
+        '<details id="ktr_sqlBox" style="margin-top:14px;font-size:13px"><summary style="font-weight:900;color:#6A1B9A;cursor:pointer">☁️ Cloud table setup (SQL) - sirf ek baar</summary><textarea id="ktr_sql" readonly style="width:100%;height:170px;font-size:11px;font-family:monospace;padding:8px;border:1.5px solid #ccc;border-radius:8px;background:#f9f9f9;margin-top:6px"></textarea><button type="button" class="trvBtn" style="background:#6A1B9A;color:#fff;padding:11px;font-size:14px" onclick="ktrCopySql()">📋 SQL COPY KARO</button></details>' +
+      '</div><button type="button" class="trvBtn trvBack" onclick="trpBack()">← BACK</button>';
+  }
+
+  window.ktrLoad = async function (mode) {
+    if (mode === 'all') $('ktr_date').value = '';
+    var d = $('ktr_date').value;
+    var msg = $('ktr_msg'), body = $('ktr_body');
+    msg.className = 'trvMsg'; msg.textContent = '';
+    body.innerHTML = '<div class="trvEmpty">⏳ Load ho raha hai...</div>';
+    var sb = null; try { sb = getSB(); } catch (e) {}
+    var rows = null, err = '';
+    if (!sb) err = 'nosb';
+    else {
+      try {
+        var q = TABLE + '?select=*' + (d ? '&travel_date=eq.' + encodeURIComponent(d) : '') + '&order=travel_date.desc,start_time.desc&limit=500';
+        var res = await sbFetch(sb, q, 'GET');
+        if (res.ok) rows = await res.json();
+        else { var tx = ''; try { tx = await res.text(); } catch (e) {} err = (res.status === 404 || /PGRST205|does not exist/i.test(tx)) ? 'notable' : ('HTTP ' + res.status); }
+      } catch (e) { err = 'offline'; }
+    }
+    var loc = loadTrips().filter(function (r) { return !d || r.date === d; });
+    if (rows === null) rows = loc;
+    else {
+      var seen = {}; rows = rows.map(function (r) { seen[r.id] = 1; return { id: r.id, date: r.travel_date, salesman: r.salesman, startTime: r.start_time, startLat: r.start_lat, startLng: r.start_lng, startKm: r.start_km, endTime: r.end_time, endLat: r.end_lat, endLng: r.end_lng, endKm: r.end_km, distanceKm: r.distance_km, durationMin: r.duration_min, note: r.note, status: r.status }; });
+      loc.forEach(function (l) { if (!seen[l.id]) rows.push(l); });
+    }
+    if (!rows.length) { body.innerHTML = '<div class="trvEmpty">Koi travel record nahi mila</div>'; }
+    else {
+      var totKm = 0, totMin = 0, bySm = {};
+      rows.forEach(function (r) {
+        if (r.distanceKm != null) totKm += +r.distanceKm;
+        if (r.durationMin != null) totMin += +r.durationMin;
+        bySm[r.salesman || '?'] = 1;
+      });
+      var h = '<div class="trvSum"><div><b>' + Object.keys(bySm).length + '</b><span>Salesman</span></div><div><b>' + rows.length + '</b><span>Trips</span></div><div><b>' + fmt(totKm) + ' km</b><span>Total</span></div><div><b>' + Math.round(totMin) + 'm</b><span>Time</span></div></div>';
+      rows.forEach(function (r) {
+        var on = r.status === 'on';
+        var mapS = (r.startLat != null && r.startLng != null) ? '<a href="https://www.google.com/maps?q=' + r.startLat + ',' + r.startLng + '" target="_blank">📍 Start</a> ' : '';
+        var mapE = (r.endLat != null && r.endLng != null) ? '<a href="https://www.google.com/maps?q=' + r.endLat + ',' + r.endLng + '" target="_blank">📍 End</a>' : '';
+        h += '<div class="trvRow"><div class="t">' + (on ? '<span class="on">🟢 CHALU</span> ' : '✅ ') + E(r.salesman) + ' • ' + dshow(r.date) + '</div>' +
+          '<div><b>' + (r.distanceKm != null ? fmt(r.distanceKm) + ' km' : '0 km') + '</b>' + (r.durationMin != null ? ' • ⏱ ' + r.durationMin + ' min' : '') + (r.startKm != null ? ' • Meter: ' + r.startKm + ' → ' + (r.endKm != null ? r.endKm : '?') : '') + '</div>' +
+          (r.note ? '<div class="n">📝 ' + E(r.note) + '</div>' : '') +
+          ((mapS || mapE) ? '<div>' + mapS + mapE + '</div>' : '') + '</div>';
+      });
+      body.innerHTML = h;
+    }
+    if (err === 'notable') { msg.className = 'trvMsg err'; msg.textContent = '⚠️ Cloud table nahi bani (SQL neeche hai). Phone ka data dikh raha hai.'; $('ktr_sqlBox').open = true; }
+    else if (err === 'nosb') { msg.className = 'trvMsg info'; msg.textContent = 'ℹ️ Supabase juda nahi hai — phone ka data dikh raha hai.'; }
+    else if (err === 'offline') { msg.className = 'trvMsg info'; msg.textContent = '📴 Offline mode — phone ka data dikh raha hai.'; }
+  };
+
+  window.ktrQuick = function (off) {
+    if (off === 'all') { ktrLoad('all'); return; }
+    var d = new Date(); d.setDate(d.getDate() + off); $('ktr_date').value = dkey(d); ktrLoad();
+  };
+  window.ktrCopySql = function () {
+    var ta = $('ktr_sql'); ta.select();
+    try { document.execCommand('copy'); alert('✅ SQL Copy ho gaya'); } catch (e) { if (navigator.clipboard) navigator.clipboard.writeText(SQL); }
+  };
+  window.openTravelReport = function () {
+    var r = null; try { r = getRole(); } catch (e) {}
+    if (!r || r.role !== 'admin') { alert('Ye option sirf Admin ke liye hai'); return; }
+    try { hideMainPagesForDetail(); } catch (e) {}
+    if (!$('ktr_body')) buildReportUI();
+    $('ktr_sql').value = SQL; $('ktr_date').value = '';
+    $('travelReportPage').style.display = 'block';
+    try { window.scrollTo(0, 0); } catch (e) {}
+    ktrLoad('all');
+  };
+})();
 </script>
 
 </body>
