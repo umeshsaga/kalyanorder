@@ -1223,7 +1223,7 @@ function parseOrderItems(itemsStr){
   var out=[];
   String(itemsStr||'').split(' | ').forEach(function(ch){
     if(!ch || ch.indexOf('Scheme:')===0) return;
-    var m=ch.match(/^(.+?) - (\d+) (UNIT|CASE)(?: \((\d+)[^)]*\))?/);
+    var m=ch.match(/^(.+?) - (\d+) (UNIT|CASE|JAR|PCS)(?: \((\d+)[^)]*\))?/);
     if(!m) return;
     var rm=ch.match(/@\s*([\d.]+)/); var sm=ch.match(/Scheme:\s*(.*)$/);
     var _nm=(m[1]||'').replace(/\s*\(FREE\)\s*$/,'').trim(); /* v19: FREE product ka stock naam se match kare - '(FREE)' hatao */
@@ -2312,10 +2312,10 @@ function parseBillItems(itemsStr, total){
   var parts=(itemsStr||'').split(' | ').filter(function(s){return s.trim();});
   var cat={}; try{ getCatalog().forEach(function(p){ cat[p.name.toLowerCase()]=p; }); }catch(e){}
   var lines=parts.map(function(s){
-    var m=s.match(/^(.+?) - (\d+) CASE \((\d+) (UNIT|JAR)\)(?: @ ([\d.]+))?$/);
+    var m=s.match(/^(.+?) - (\d+) CASE \((\d+) (UNIT|JAR|PCS)\)(?: @ ([\d.]+))?$/);
     var name='', qtyTxt='', units=0, rate=0, hsn='';
     if(m){ name=m[1].trim(); qtyTxt=m[2]+' CASE ('+m[3]+' '+m[4]+')'; units=parseInt(m[2])*parseInt(m[3]); rate=m[5]?parseFloat(m[5]):0; }
-    else { var m2=s.match(/^(.+?) - (\d+) (UNIT|JAR)(?: @ ([\d.]+))?$/); if(m2){ name=m2[1].trim(); qtyTxt=m2[2]+' '+m2[3]; units=parseInt(m2[2]); rate=m2[4]?parseFloat(m2[4]):0; } else { name=s; qtyTxt=''; units=0; rate=0; } }
+    else { var m2=s.match(/^(.+?) - (\d+) (UNIT|JAR|PCS)(?: @ ([\d.]+))?$/); if(m2){ name=m2[1].trim(); qtyTxt=m2[2]+' '+m2[3]; units=parseInt(m2[2]); rate=m2[4]?parseFloat(m2[4]):0; } else { name=s; qtyTxt=''; units=0; rate=0; } }
     var prod=cat[name.toLowerCase()];
     if(!rate && prod) rate=parseFloat(prod.rate)||0;
     if(prod && prod.hsn) hsn=prod.hsn;
@@ -2624,7 +2624,7 @@ function getSB(){
   var OLD='https://abtpqtcryxhwzyuaeann.supabase.co';
   var NEW='https://lqfjdphopabjwzbggekp.supabase.co';
   var u=localStorage.getItem('kalyan_sb_url')||'';
-  if(OLD_LIST.indexOf(u.replace(/\/$/,''))>=0){ localStorage.setItem('kalyan_sb_url', NEW); localStorage.removeItem('kalyan_sb_key'); }
+  if(["https://abtpqtcryxhwzyuaeann.supabase.co"].indexOf(u.replace(/\/$/,''))>=0){ localStorage.setItem('kalyan_sb_url', NEW); localStorage.removeItem('kalyan_sb_key'); }
 } catch(e){} })();
 function sbFetch(sb, path, method, body){
   var h={'apikey':sb.key,'Authorization':'Bearer '+sb.key,'Content-Type':'application/json'};
@@ -5271,7 +5271,7 @@ grant execute on function public.ke_config_delete(text, text, text) to anon, aut
       <button type="button" class="cuBtn cuPurple" onclick="cuCopySql()">📋 SQL COPY KARO</button>
     </div>
     <button type="button" class="cuBtn cuGreen" onclick="cuActivate()">✅ STEP 2: CHECK / CHALU KARO</button>
-    <div id="kclCuMsg" class="kclCuMsg"></div>
+    <div id="kclCuMsg" class="cuMsg"></div>
   </div>
   <div class="cuBox" id="kclCuUsersBox">
     <h3>👥 USERS (Admin / Salesman)</h3>
@@ -5669,8 +5669,7 @@ grant execute on function public.ke_config_delete(text, text, text) to anon, aut
     };
   }
 })();
-<script>
-  
+</script>
 <script>
 /* ===== KALYAN TRAVEL PRO UPGRADE INSIDE ORDER APP ===== */
 (function () {
@@ -6131,5 +6130,54 @@ grant execute on function public.ke_config_delete(text, text, text) to anon, aut
 })();
 </script>
 
+<!-- /* === DEEP FIX PATCH === */ -->
+<script>
+(function(){
+  window.editProduct = function(name){
+    var pp = getCatalog().find(function(x){return x.name===name;});
+    if(!pp){ alert("Product not found"); return; }
+    KE._addProductFrom="edit"; openAddProductForm(); KE._editingProductName=name;
+    var set=function(id,v){var el=document.getElementById(id);if(el)el.value=(v==null?"":v);};
+    set("npName",pp.name); set("npCat",pp.cat); set("npMrp",pp.mrp); set("npRate",pp.rate); set("npCase",pp.caseQty||""); set("npHsn",pp.hsn||"");
+    var un=document.getElementById("npUnit");
+    if(un){ var uv=pp.unitLabel||"UNIT", ok=false; for(var i=0;i<un.options.length;i++){if(un.options[i].value===uv)ok=true;} if(!ok){var op=document.createElement("option");op.value=uv;op.textContent=uv;un.appendChild(op);} un.value=uv; }
+    var nm=document.getElementById("npName"); if(nm) nm.disabled=true;
+    var ab=document.querySelector("#adminAddSection button"); if(ab) ab.innerText="✅ UPDATE PRODUCT";
+    var er=document.getElementById("npErr"); if(er){er.style.display="block";er.innerText="✏️ MODIFY MODE — Naam nahi badal sakta";}
+  };
+  var _cb=window.confirmBill; window.confirmBill=function(no){ if(_cb)_cb.apply(this,arguments); try{var o=getLocalOrders().find(function(x){return x.orderNo===no;}); if(o)pushOrderToSb(o);}catch(e){} };
+  var _as=window.advanceStage; window.advanceStage=function(no){ if(_as)_as.apply(this,arguments); try{var o=getLocalOrders().find(function(x){return x.orderNo===no;}); if(o)pushOrderToSb(o);}catch(e){} };
+  var _sp=window.savePaymentReceive; window.savePaymentReceive=function(){ var no=(document.getElementById("payModalOrderNo")||{}).value||""; if(_sp)_sp.apply(this,arguments); try{var o=getLocalOrders().find(function(x){return x.orderNo===no;}); if(o)pushOrderToSb(o);}catch(e){} };
+  window.pullOrdersFromSb=async function(showMsg){
+    var sb=null; try{sb=getSB();}catch(e){}
+    if(!sb){ if(showMsg)alert("⛔ Supabase is not connected."); return 0; }
+    try{
+      var res=await sbFetch(sb,"orders?select=*&order=created_at.desc&limit=5000","GET"); if(!res.ok) throw new Error("HTTP "+res.status);
+      var data=await res.json(), arr=getLocalOrders(), byNo={}, sm={}; try{sm=JSON.parse(localStorage.getItem("kalyan_synced_v1")||"{}");}catch(e){}
+      arr.forEach(function(o,i){if(o.orderNo)byNo[o.orderNo]=i;});
+      var stages=window.DELIVERY_STAGES||["order","godown","packing","delivery","delivered"], added=0, updated=0;
+      (data||[]).forEach(function(r){
+        var ono=r.order_no||""; if(!ono) return;
+        var cs=r.stage||r.status||"order"; if(stages.indexOf(cs)===-1) cs="order";
+        var tot=parseFloat(r.total)||0, pd=r.paid?1:0, pda=parseFloat(r.paid_amt)||(pd?tot:0);
+        if(byNo[ono]==null){
+          arr.push({stage:cs,orderNo:ono,dt:r.dt||"",shop:r.shop||"",mobile:r.mobile||"",items:r.items||"",total:r.total||0,units:r.units||0,salesman:r.salesman||"",paid:pd,paidAmt:pda,payType:pd?"full":(pda>0?"part":"udhar"),balance:Math.max(0,tot-pda),payMode:"",receivedBy:"",receiptNo:"",payments:[]});
+          sm[ono]=1; byNo[ono]=arr.length-1; added++;
+        } else {
+          var loc=arr[byNo[ono]], ch=false;
+          if(stages.indexOf(cs)>stages.indexOf(loc.stage||"order")){loc.stage=cs;ch=true;}
+          if(pda>(parseFloat(loc.paidAmt)||0)||(pd&&!loc.paid)){loc.paidAmt=Math.max(parseFloat(loc.paidAmt)||0,pda);loc.paid=(pd||loc.paidAmt>=tot)?1:0;loc.balance=Math.max(0,tot-loc.paidAmt);ch=true;}
+          sm[ono]=1; if(ch)updated++;
+        }
+      });
+      if(added||updated){ try{localStorage.setItem("kalyan_orders_v1",JSON.stringify(arr));localStorage.setItem("kalyan_synced_v1",JSON.stringify(sm));}catch(e){} }
+      if(showMsg) alert((added||updated)?("✅ Cloud sync: Naye "+added+" | Updated "+updated):"✅ Cloud up-to-date.");
+      if(typeof updateSyncBadge==="function") updateSyncBadge();
+      return added+updated;
+    }catch(e){ if(showMsg)alert("❌ Cloud error: "+(e&&e.message||e)); return 0; }
+  };
+  window.openExternalUrl = function(url){ if(!url)return; if(window.Capacitor){var a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";document.body.appendChild(a);a.click();setTimeout(function(){try{a.remove();}catch(e){}},200);}else{window.location.href=url;} };
+})();
+</script>
 </body>
 </html>
